@@ -3,6 +3,10 @@ package com.r7studio.r7ai
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,15 +56,15 @@ private fun status(c: Context, m: Model): String {
                     DownloadManager.STATUS_PAUSED -> return "रुका है (नेटवर्क का इंतज़ार)"
                     DownloadManager.STATUS_PENDING -> return "शुरू हो रहा है"
                     DownloadManager.STATUS_RUNNING -> return "डाउनलोड: " +
-                        num(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR) / 1_000_000 + " MB"
+                        num(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR) / 1_000_000 + " / " + m.mb + " MB"
                 }
             }
         }
     }
     val f = target(c, m)
     return when {
-        !f.exists() -> "मौजूद नहीं"
-        isGguf(f) -> "फ़ाइल मौजूद (अभी चलाकर जाँची नहीं)"
+        !f.exists() -> "❌ अभी नहीं है"
+        isGguf(f) -> "✅ फ़ाइल आ गई है"
         else -> "गलत या खराब फ़ाइल"
     }
 }
@@ -81,6 +85,33 @@ private fun download(c: Context, m: Model, wifiOnly: Boolean) {
         .setDestinationInExternalFilesDir(c, "models", m.file)
     val id = c.getSystemService(DownloadManager::class.java).enqueue(request)
     c.getSharedPreferences("models", 0).edit().putLong(m.file, id).apply()
+}
+
+private fun matches(m: Model, name: String): Boolean {
+    val n = name.lowercase()
+    if (!n.endsWith(".gguf")) return false
+    return if ("coder" in m.file) "coder-1.5b" in n && "q3_k_m" in n
+    else "smolvlm2-500m" in n && ("mmproj" in n) == m.file.startsWith("mmproj")
+}
+
+// copies what is already in Downloads, downloads the rest
+private fun setup(c: Context, wifiOnly: Boolean) {
+    val files = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        .walk().maxDepth(3).filter { it.isFile }.toList()
+    models.take(3).forEach { m ->
+        val now = status(c, m)
+        if (now.startsWith("✅") || now.startsWith("डाउनलोड") || now.startsWith("रुका") ||
+            now.startsWith("शुरू")) return@forEach
+        val found = files.firstOrNull { matches(m, it.name) && isGguf(it) }
+        if (found == null) download(c, m, wifiOnly) else {
+            remove(c, m)
+            val part = File(target(c, m).path + ".part")
+            found.copyTo(part, overwrite = true)
+            check(part.renameTo(target(c, m))) { "फ़ाइल सेव नहीं हुई" }
+        }
+    }
+    val zip = files.firstOrNull { it.name.startsWith("kahani") && it.name.endsWith(".zip") }
+    if (zip != null && !Voice.ready(c)) Voice.import(c, Uri.fromFile(zip))
 }
 
 @Composable
@@ -135,6 +166,25 @@ fun ModelManagerScreen(onBack: () -> Unit) {
                 Checkbox(wifiOnly, { wifiOnly = it })
                 Text("सिर्फ़ Wi-Fi पर डाउनलोड करें")
             }
+            Button(enabled = !busy, onClick = {
+                if (Build.VERSION.SDK_INT < 30) error = "इस फ़ोन पर Import या Download बटन इस्तेमाल करें"
+                else if (!Environment.isExternalStorageManager()) {
+                    error = "All files access चालू करें, वापस आकर यही बटन फिर दबाएँ"
+                    c.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + c.packageName)))
+                } else scope.launch {
+                    busy = true
+                    error = withContext(Dispatchers.IO) {
+                        runCatching { setup(c, wifiOnly) }.exceptionOrNull()?.message ?: ""
+                    }
+                    busy = false
+                }
+            }) { Text("अपने आप सब setup करें") }
+            Text(remember(tick, busy) {
+                if (models.take(3).all { status(c, it).startsWith("✅") }) "✅ Chat के लिए सब तैयार है"
+                else "अभी पूरा तैयार नहीं"
+            })
+            if (busy) Text("फ़ाइल कॉपी हो रही है, ऐप बंद न करें")
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             TextButton({ voicePicker.launch(arrayOf("*/*")) }, enabled = !busy) {
