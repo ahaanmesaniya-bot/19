@@ -48,6 +48,7 @@ fun HomeScreen() {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
+    fun notice(text: String) { scope.launch { snack.showSnackbar(text) } }
     val messages = Chat.messages
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -70,7 +71,6 @@ fun HomeScreen() {
     var tray by remember { mutableStateOf(false) }
     var showModels by rememberSaveable { mutableStateOf(false) }
 
-    fun notice(text: String) { scope.launch { snack.showSnackbar(text) } }
     fun newChat() { Chat.stop(); messages.clear(); input = ""; image = null }
 
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
