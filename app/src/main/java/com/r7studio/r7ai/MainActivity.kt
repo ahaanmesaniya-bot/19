@@ -10,5 +10,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { R7Theme { HomeScreen() } }
+        startForegroundService(android.content.Intent(this, KeepAlive::class.java))
     }
 }
