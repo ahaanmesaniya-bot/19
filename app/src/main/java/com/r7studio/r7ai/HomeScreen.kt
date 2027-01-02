@@ -82,8 +82,6 @@ fun HomeScreen() {
         Voice.stop()
         text.chunked(3500).forEach { tts.speak(it, TextToSpeech.QUEUE_ADD, null, "r7") }
     }
-    var image by remember { mutableStateOf<Uri?>(null) }
-    val photo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { image = it }
     var input by rememberSaveable { mutableStateOf("") }
     var tray by remember { mutableStateOf(false) }
     var screen by rememberSaveable { mutableStateOf("home") }
