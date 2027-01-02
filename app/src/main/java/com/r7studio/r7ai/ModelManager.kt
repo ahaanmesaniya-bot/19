@@ -33,6 +33,7 @@ private val models = listOf(
         "qwen2.5-coder-1.5b-instruct-q3_k_m.gguf"),
     Model("Vision AI", 437, SMOL, "SmolVLM2-500M-Video-Instruct-Q8_0.gguf"),
     Model("Vision projector", 109, SMOL, "mmproj-SmolVLM2-500M-Video-Instruct-Q8_0.gguf"),
+    Model("Hindi Chat (Gemma 3)", 806, "ggml-org/gemma-3-1b-it-GGUF", "gemma-3-1b-it-Q4_K_M.gguf"),
     Model("TTS Paradee 8.5 MB (आवाज़ अभी जुड़ी नहीं)", 9, "sahilmahendrakar/Paradee-8M-v1.3",
         "paradee_int8.onnx", "onnx/paradee_int8.onnx")
 )
@@ -90,6 +91,7 @@ private fun download(c: Context, m: Model, wifiOnly: Boolean) {
 private fun matches(m: Model, name: String): Boolean {
     val n = name.lowercase()
     if (!n.endsWith(".gguf")) return false
+    if ("gemma" in m.file) return "gemma-3-1b-it" in n
     return if ("coder" in m.file) "coder-1.5b" in n && "q3_k_m" in n
     else "smolvlm2-500m" in n && ("mmproj" in n) == m.file.startsWith("mmproj")
 }
@@ -98,7 +100,7 @@ private fun matches(m: Model, name: String): Boolean {
 private fun setup(c: Context, wifiOnly: Boolean) {
     val files = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         .walk().maxDepth(3).filter { it.isFile }.toList()
-    models.take(3).forEach { m ->
+    models.take(4).forEach { m ->
         val now = status(c, m)
         if (now.startsWith("✅") || now.startsWith("डाउनलोड") || now.startsWith("रुका") ||
             now.startsWith("शुरू")) return@forEach
@@ -161,7 +163,7 @@ fun ModelManagerScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onBack) { Text("← वापस") }
             Text("Model Manager", style = MaterialTheme.typography.headlineSmall)
-            Text("कुल डाउनलोड लगभग 1.4 GB")
+            Text("कुल डाउनलोड लगभग 2.2 GB")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(wifiOnly, { wifiOnly = it })
                 Text("सिर्फ़ Wi-Fi पर डाउनलोड करें")
@@ -181,7 +183,7 @@ fun ModelManagerScreen(onBack: () -> Unit) {
                 }
             }) { Text("अपने आप सब setup करें") }
             Text(remember(tick, busy) {
-                if (models.take(3).all { status(c, it).startsWith("✅") }) "✅ Chat के लिए सब तैयार है"
+                if (models.take(4).all { status(c, it).startsWith("✅") }) "✅ Chat के लिए सब तैयार है"
                 else "अभी पूरा तैयार नहीं"
             })
             if (busy) Text("फ़ाइल कॉपी हो रही है, ऐप बंद न करें")

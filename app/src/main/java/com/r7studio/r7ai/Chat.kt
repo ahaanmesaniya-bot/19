@@ -24,30 +24,45 @@ object Chat {
     var busy by mutableStateOf(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
+    private var app: Context? = null
     private var process: Process? = null
-    private var loaded: Boolean? = null
+    private var loaded: String? = null
     @Volatile private var conn: HttpURLConnection? = null
     private val key = UUID.randomUUID().toString()
     private const val BASE = "http://127.0.0.1:8765"
 
     fun stop() {
         job?.cancel()
+        if (busy) app?.let { KeepAlive.stop(it) }
         scope.launch { conn?.disconnect() }
         busy = false
     }
 
     fun send(c: Context, text: String, image: Uri?) {
-        val history = messages.filter { !it.image && it.text.isNotBlank() }.takeLast(4)
+        val history = messages.filter { !it.image && it.text.isNotBlank() && !it.text.startsWith("Error:") }
+            .takeLast(4).dropWhile { !it.me }
         val ask = Msg(true, text, image != null)
         val reply = Msg(false, "मॉडल लोड हो रहा है…")
         messages.add(ask)
         messages.add(reply)
         busy = true
+        app = c.applicationContext
+        KeepAlive.start(c.applicationContext)
         val previous = job
         job = scope.launch {
             previous?.join()
             try {
-                load(c.applicationContext, image != null)
+                val code = Regex("html|css|javascript|kotlin|java|python|code|function|bug|error|button|website|कोड",
+                    RegexOption.IGNORE_CASE).containsMatchIn(text)
+                // follow-up on code stays with the coding model
+                val followUp = history.lastOrNull()?.text?.contains("```") == true &&
+                    text.none { it in '\u0900'..'\u097F' }
+                val model = when {
+                    image != null -> "SmolVLM2-500M-Video-Instruct-Q8_0.gguf"
+                    code || followUp -> "qwen2.5-coder-1.5b-instruct-q3_k_m.gguf"
+                    else -> "gemma-3-1b-it-Q4_K_M.gguf"
+                }
+                load(c.applicationContext, model)
                 ensureActive()
                 val list = JSONArray()
                 fun add(role: String, content: Any) =
@@ -65,7 +80,10 @@ object Chat {
             } catch (e: Exception) {
                 if (isActive) reply.text = "Error: ${e.message}"
             }
-            if (isActive) busy = false
+            if (isActive) {
+                busy = false
+                KeepAlive.stop(c.applicationContext)
+            }
         }
     }
 
@@ -81,8 +99,8 @@ object Chat {
     }
 
     // one model in memory at a time
-    private suspend fun load(c: Context, vision: Boolean) {
-        if (loaded == vision && process?.isAlive == true) return
+    private suspend fun load(c: Context, model: String) {
+        if (loaded == model && process?.isAlive == true) return
         process?.destroy()
         process?.waitFor()
         loaded = null
@@ -91,9 +109,9 @@ object Chat {
         }.path
         val args = mutableListOf(c.applicationInfo.nativeLibraryDir + "/libllamaserver.so",
             "--host", "127.0.0.1", "--port", "8765", "--api-key", key, "-c", "2048", "-t", "4", "-m")
-        if (vision) args += listOf(file("SmolVLM2-500M-Video-Instruct-Q8_0.gguf"),
-            "--mmproj", file("mmproj-SmolVLM2-500M-Video-Instruct-Q8_0.gguf"))
-        else args += file("qwen2.5-coder-1.5b-instruct-q3_k_m.gguf")
+        args += file(model)
+        if (model.startsWith("SmolVLM2"))
+            args += listOf("--mmproj", file("mmproj-SmolVLM2-500M-Video-Instruct-Q8_0.gguf"))
         val log = File(c.filesDir, "llama.log")
         val p = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(log).start()
         process = p
@@ -102,7 +120,7 @@ object Chat {
             val ok = runCatching {
                 (URL("$BASE/health").openConnection() as HttpURLConnection).responseCode == 200
             }.getOrDefault(false)
-            if (ok) { loaded = vision; return }
+            if (ok) { loaded = model; return }
             delay(500)
         }
         error("मॉडल लोड होने में बहुत समय लगा")
